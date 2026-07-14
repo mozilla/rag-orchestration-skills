@@ -1,6 +1,6 @@
 # zendesk_retrieval_index Schema Reference
 
-**Table:** `mozdata.customer_experience.zendesk_retrieval_index`
+**Table:** `moz-fx-data-shared-prod.customer_experience_derived.zendesk_retrieval_index_v1`
 **Purpose:** Semantic search index over Zendesk support tickets, pre-embedded for vector similarity queries.
 
 ## Columns used by the orchestrator
@@ -14,7 +14,6 @@
 | `ticket_sentiment_score` | FLOAT64 | Sentiment score -1.0 to 1.0 — **not reliable as a user-sentiment signal; use Kitsune `question_sentiment_score` for sentiment** |
 | `product` | STRING | Firefox product the ticket relates to (no Firefox Desktop tickets) |
 | `star_rating` | STRING | Star rating for the support interaction (`5star`…`1star`; mostly empty) |
-| `recency_score` | FLOAT64 | Recency weight for ranking |
 
 ## Columns available for filtering (not fetched)
 
@@ -54,7 +53,6 @@
 | `metadata` | STRUCT | Provenance (model/prompt/embedding versions) — not for analysis |
 | `product_version` | STRING | App-version string (~97% empty; not Firefox releases) — unusable |
 | `product` | STRING | Firefox product the ticket relates to |
-| `recency_score` | FLOAT64 | Recency weight for ranking |
 
 ## Embedding model
 
@@ -64,9 +62,13 @@ All embeddings use `gemini-embedding-001` via Vertex AI. The orchestrator embeds
 
 ```sql
 SELECT base.title, base.ticket_summary_llm, base.ticket_category_llm,
-       base.product, base.star_rating, base.recency_score, distance
+       base.product, base.star_rating, distance
 FROM VECTOR_SEARCH(
-    TABLE `mozdata.customer_experience.zendesk_retrieval_index`,
+    -- The table is date-partitioned and rejects a scan without a creation_date
+    -- bound, and VECTOR_SEARCH does not accept a logical view — so the first
+    -- argument is an inline subquery carrying the partition filter.
+    (SELECT * FROM `moz-fx-data-shared-prod.customer_experience_derived.zendesk_retrieval_index_v1`
+     WHERE creation_date BETWEEN <start> AND <end>),
     'embedding',
     (SELECT <query_embedding> AS embedding),
     top_k => 5,

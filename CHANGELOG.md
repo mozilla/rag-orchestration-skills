@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.0] - 2026-07-14
+
+### Fixed
+- Retrieval returned zero rows due to: (1) the dataset boundary check queried the `jobs.query` REST endpoint, which never returns `referencedTables`, so every query was refused with "cannot verify the dataset boundary"; (2) `VECTOR_SEARCH` was pointed at a logical view (`mozdata.customer_experience.kitsune_retrieval_index`), which BigQuery does not support; and (3) the date-partitioned tables reject any scan without a `creation_date` filter.
+
+### Changed
+- Both skills now read the physical CX tables in `moz-fx-data-shared-prod.customer_experience_derived` (`*_retrieval_index_v1`) instead of the `mozdata.customer_experience` views. `VECTOR_SEARCH` does not support logical views, and the views resolve to these tables anyway.
+- `vector-search` now runs `VECTOR_SEARCH` over an inline `(SELECT … WHERE …)` subquery so the `creation_date` partition filter is applied inside the scan (required by the kitsune/zendesk tables). If no `--s`/`--e` range is given with `--date-column`, it defaults to the last 7 days.
+- Dataset boundary is now enforced by a static `ALLOWED_DATASETS` allowlist check over the SQL, backed authoritatively by the service account's IAM (read access to `customer_experience_derived` only). The non-functional dry-run check was removed.
+
+### Removed
+- Temporarily removed `recency_score` (Kitsune/Zendesk) and `is_stale` (Knowledge Base) references from the docs and column lists: these are computed by the `mozdata` views and do not exist on the physical `_derived` tables.
+
 ## [1.2.0] - 2026-06-25
 
 ### Security

@@ -6,13 +6,11 @@ query_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(query_module)
 format_results = query_module.format_results
 assert_select_only = query_module.assert_select_only
-out_of_scope_tables = query_module.out_of_scope_tables
+out_of_scope_datasets = query_module.out_of_scope_datasets
+assert_query_in_scope = query_module.assert_query_in_scope
 
-KITSUNE = "`mozdata.customer_experience.kitsune_retrieval_index`"
-
-
-def _ref(project, dataset, table):
-    return {"projectId": project, "datasetId": dataset, "tableId": table}
+KITSUNE = "`moz-fx-data-shared-prod.customer_experience_derived.kitsune_retrieval_index_v1`"
+ZENDESK = "`moz-fx-data-shared-prod.customer_experience_derived.zendesk_retrieval_index_v1`"
 
 
 class TestFormatResults(unittest.TestCase):
@@ -52,33 +50,50 @@ class TestSelectOnly(unittest.TestCase):
             assert_select_only(f"SELECT 1 FROM {KITSUNE}; DROP TABLE t")
 
 
-class TestOutOfScopeTables(unittest.TestCase):
-    """out_of_scope_tables receives BigQuery's authoritative list of every table a
-    query reads, so it catches references that ad-hoc SQL parsing would miss."""
+class TestOutOfScopeDatasets(unittest.TestCase):
+    """out_of_scope_datasets statically scans the SQL for fully-qualified table
+    references outside the allowlist. The service account's IAM is the authoritative
+    boundary; this is the fast first check."""
 
-    def test_any_table_in_dataset_is_in_scope(self):
-        refs = [_ref("mozdata", "customer_experience", "kitsune_retrieval_index"),
-                _ref("mozdata", "customer_experience", "some_other_table_or_view")]
-        self.assertEqual(out_of_scope_tables(refs), [])
+    def test_allowed_dataset_is_in_scope(self):
+        self.assertEqual(out_of_scope_datasets(f"SELECT topic FROM {KITSUNE}"), [])
+
+    def test_two_allowed_tables_in_scope(self):
+        sql = f"SELECT a.topic FROM {KITSUNE} a JOIN {ZENDESK} z USING (product)"
+        self.assertEqual(out_of_scope_datasets(sql), [])
 
     def test_other_dataset_flagged(self):
-        refs = [_ref("mozdata", "other_dataset", "secrets")]
-        self.assertEqual(out_of_scope_tables(refs), ["mozdata.other_dataset.secrets"])
+        sql = "SELECT * FROM `moz-fx-data-shared-prod.other_dataset.secrets`"
+        self.assertEqual(out_of_scope_datasets(sql), ["moz-fx-data-shared-prod.other_dataset"])
 
     def test_other_project_flagged(self):
-        refs = [_ref("evil", "customer_experience", "kitsune_retrieval_index")]
-        self.assertEqual(out_of_scope_tables(refs),
-                         ["evil.customer_experience.kitsune_retrieval_index"])
+        sql = f"SELECT * FROM `evil.customer_experience_derived.kitsune_retrieval_index_v1`"
+        self.assertEqual(out_of_scope_datasets(sql), ["evil.customer_experience_derived"])
 
     def test_comma_join_smuggled_table_flagged(self):
-        # The old regex guard missed the second table in `FROM a, b`; BigQuery
-        # reports both, so the smuggled out-of-dataset table is now caught.
-        refs = [_ref("mozdata", "customer_experience", "kitsune_retrieval_index"),
-                _ref("secret-project", "private", "exfil")]
-        self.assertEqual(out_of_scope_tables(refs), ["secret-project.private.exfil"])
+        # A second table smuggled into `FROM a, b` is a distinct fully-qualified
+        # reference and is caught even though the first table is in-scope.
+        sql = f"SELECT * FROM {KITSUNE}, `secret-project.private.exfil`"
+        self.assertEqual(out_of_scope_datasets(sql), ["secret-project.private"])
 
-    def test_empty_reference_list_is_in_scope(self):
-        self.assertEqual(out_of_scope_tables([]), [])
+    def test_dotted_name_inside_string_literal_ignored(self):
+        # A dotted value inside a quoted string is not a table reference.
+        sql = f"SELECT title FROM {KITSUNE} WHERE title = 'evil.private.exfil'"
+        self.assertEqual(out_of_scope_datasets(sql), [])
+
+    def test_cte_and_unqualified_names_are_not_flagged(self):
+        sql = f"WITH c AS (SELECT topic FROM {KITSUNE}) SELECT topic FROM c"
+        self.assertEqual(out_of_scope_datasets(sql), [])
+
+    def test_no_table_reference_is_in_scope(self):
+        self.assertEqual(out_of_scope_datasets("SELECT 1 AS x"), [])
+
+    def test_assert_raises_on_out_of_scope(self):
+        with self.assertRaises(SystemExit):
+            assert_query_in_scope("SELECT * FROM `other.ds.t`")
+
+    def test_assert_passes_on_in_scope(self):
+        assert_query_in_scope(f"SELECT topic FROM {KITSUNE}")  # no exception
 
 
 if __name__ == "__main__":

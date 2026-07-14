@@ -10,7 +10,7 @@ spec.loader.exec_module(vs_module)
 search = vs_module.search
 format_results = vs_module.format_results
 
-KITSUNE = "mozdata.customer_experience.kitsune_retrieval_index"
+KITSUNE = "moz-fx-data-shared-prod.customer_experience_derived.kitsune_retrieval_index_v1"
 
 
 def _search(**overrides):
@@ -55,17 +55,17 @@ class TestVectorSearch(unittest.TestCase):
 
     def test_wrong_project_rejected(self):
         with self.assertRaises(SystemExit):
-            _search(table="other_project.customer_experience.kitsune_retrieval_index")
+            _search(table="other_project.customer_experience_derived.kitsune_retrieval_index_v1")
 
     def test_wrong_dataset_rejected(self):
         with self.assertRaises(SystemExit):
-            _search(table="mozdata.other_dataset.kitsune_retrieval_index")
+            _search(table="moz-fx-data-shared-prod.other_dataset.kitsune_retrieval_index_v1")
 
     @patch("vector_search._bq_query", return_value=[])
     def test_any_table_in_dataset_is_allowed(self, _):
         # Any table or view in the locked dataset is permitted; the dataset boundary
         # is enforced at query time by the dry run, not by a fixed table list.
-        self.assertEqual(_search(table="mozdata.customer_experience.some_view"), [])
+        self.assertEqual(_search(table="moz-fx-data-shared-prod.customer_experience_derived.some_view"), [])
 
     def test_injection_in_output_column_rejected(self):
         with self.assertRaises(SystemExit):
@@ -78,7 +78,7 @@ class TestVectorSearch(unittest.TestCase):
     @patch("vector_search._bq_query", return_value=[])
     def test_bare_table_name_is_resolved(self, _):
         # A bare table name resolves to the locked project.dataset.
-        self.assertEqual(_search(table="kitsune_retrieval_index"), [])
+        self.assertEqual(_search(table="kitsune_retrieval_index_v1"), [])
 
     def test_format_empty_results_does_not_crash(self):
         self.assertIn("No results", format_results([], label="test"))

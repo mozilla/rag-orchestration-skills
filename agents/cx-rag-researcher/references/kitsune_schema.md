@@ -1,6 +1,6 @@
 # kitsune_retrieval_index Schema Reference
 
-**Table:** `mozdata.customer_experience.kitsune_retrieval_index`
+**Table:** `moz-fx-data-shared-prod.customer_experience_derived.kitsune_retrieval_index_v1`
 **Purpose:** Semantic search index over SUMO forum content, pre-embedded for vector similarity queries.
 
 ## Columns used by the orchestrator
@@ -13,7 +13,6 @@
 | `question_summary_llm` | STRING | LLM-generated summary of the post |
 | `question_category_llm` | STRING | LLM-generated high-level category |
 | `question_sentiment_score` | FLOAT64 | User sentiment: -1.0 (very negative) to 1.0 (very positive) — the only trustworthy sentiment signal across all sources |
-| `recency_score` | FLOAT64 | Recency weight for ranking |
 | `product` | STRING | Firefox product the post relates to |
 | `topic` | STRING | Topic classification from SUMO |
 
@@ -48,7 +47,6 @@
 | `metadata` | STRUCT | Provenance (model/prompt/embedding versions) — not for analysis |
 | `product_version` | STRING | Firefox release (sparse; never for ranking) |
 | `product` | STRING | Firefox product |
-| `recency_score` | FLOAT64 | Recency weight for ranking |
 
 ## Embedding model
 
@@ -59,7 +57,11 @@ All embeddings use `gemini-embedding-001` via Vertex AI. The orchestrator embeds
 ```sql
 SELECT base.<content_cols>, distance
 FROM VECTOR_SEARCH(
-    TABLE `mozdata.customer_experience.kitsune_retrieval_index`,
+    -- The table is date-partitioned and rejects a scan without a creation_date
+    -- bound, and VECTOR_SEARCH does not accept a logical view — so the first
+    -- argument is an inline subquery carrying the partition filter.
+    (SELECT * FROM `moz-fx-data-shared-prod.customer_experience_derived.kitsune_retrieval_index_v1`
+     WHERE creation_date BETWEEN <start> AND <end>),
     'embedding',
     (SELECT <query_embedding> AS embedding),
     top_k => 5,

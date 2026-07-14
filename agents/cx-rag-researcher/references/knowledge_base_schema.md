@@ -1,6 +1,6 @@
 # knowledge_base_retrieval_index Schema Reference
 
-**Table:** `mozdata.customer_experience.knowledge_base_retrieval_index`
+**Table:** `moz-fx-data-shared-prod.customer_experience_derived.knowledge_base_retrieval_index_v1`
 **Purpose:** Semantic search index over Mozilla Knowledge Base articles, pre-embedded for vector similarity queries.
 
 ## Columns used by the orchestrator
@@ -59,7 +59,6 @@ The Knowledge Base table has **no `creation_date` and no `product` column**. For
 | `article_topics_llm` | ARRAY\<STRING\> | LLM-generated topic tags — **array; use `UNNEST`, not `--filter`** |
 | `embedding` | ARRAY\<FLOAT64\> | Vector for similarity search (`gemini-embedding-001`) — never SELECT/display |
 | `metadata` | STRUCT | Provenance (model/prompt/embedding versions) — not for analysis |
-| `is_stale` | BOOL | Staleness flag (~70% true) — surface when citing KB as current guidance |
 
 ## Embedding model
 
@@ -71,7 +70,7 @@ All embeddings use `gemini-embedding-001` via Vertex AI. The orchestrator embeds
 SELECT base.title, base.article_summary_llm, base.article_category_llm,
        base.slug, distance
 FROM VECTOR_SEARCH(
-    TABLE `mozdata.customer_experience.knowledge_base_retrieval_index`,
+    TABLE `moz-fx-data-shared-prod.customer_experience_derived.knowledge_base_retrieval_index_v1`,
     'embedding',
     (SELECT <query_embedding> AS embedding),
     top_k => 5,

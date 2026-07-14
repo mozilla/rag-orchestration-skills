@@ -8,7 +8,7 @@ The retrieval layer is a set of BigQuery tables enriched with LLM-generated cate
 
 ## Install
 
-The skills are locked to the read-only **`mozdata.customer_experience`** dataset and authenticate via the `google-auth` library (they never print or handle an access token).
+The skills are locked to the read-only **`moz-fx-data-shared-prod.customer_experience_derived`** dataset and authenticate via the `google-auth` library (they never print or handle an access token).
 
 **1. Python packages.** The skill scripts requires the installation of two Python packages:
 
@@ -30,7 +30,7 @@ gcloud auth application-default login
 > ⚠️ The skills connect using a service account: your authenticated Google Cloud credentials are only used to create a new and temporary access token on behalf of the service account defined in each script's `SERVICE_ACCOUNT` constant, which requires the `roles/iam.serviceAccountTokenCreator` role on that service account.
 > Read-only BigQuery (for `query`/`vector-search`) and `cloud-platform` (for `embed`'s Vertex AI) scopes are enforced on the impersonated token in code — which is why your login no longer needs `--scopes`.
 
-The agent may only query **project `mozdata`, dataset `customer_experience`** — any table or view in that dataset, and nothing outside it. The boundary is enforced by asking BigQuery (via a dry run) which tables each query actually reads, so it cannot be evaded by SQL the scripts don't parse.
+The agent may only query **project `moz-fx-data-shared-prod`, dataset `customer_experience_derived`** — any table or view in that dataset, and nothing outside it. A static allowlist check rejects any out-of-dataset reference before a query runs; the authoritative boundary is the service account's IAM, which grants read access to that dataset only, so BigQuery rejects any out-of-bounds read no matter how the SQL is written.
 
 **4. Install the plugin.**
 
@@ -87,6 +87,6 @@ GitHub Actions will verify the report exists and all questions passed. PRs with 
 1. Create `agents/<domain>-rag-researcher.md` — e.g. `agents/customer_experience/report_generator.md`.
    Start the agent file with the frontmatter block (`name`, `description`).
    Add the instructions for the agent and reference the new domain's BigQuery dataset/tables.
-2. Modify `skills/query/scripts/query.py` and `skills/vector-search/scripts/vector_search.py` (the `PROJECT`/`DATASET` constants) to enable access to the new domain. Currently locked to `customer_experience`.
+2. Modify `skills/query/scripts/query.py` and `skills/vector-search/scripts/vector_search.py` (the `PROJECT`/`DATASET` constants and the `ALLOWED_DATASETS` allowlist) to enable access to the new domain. Currently locked to `moz-fx-data-shared-prod.customer_experience_derived`.
 3. Register the agent under `agents` in `.claude-plugin/marketplace.json`.
 4. Open a PR.
