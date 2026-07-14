@@ -61,7 +61,6 @@ DOC_FILES = [
 # NOT match the bare forms below.
 FORBIDDEN = [
     r"_generated\b",                 # old LLM-column suffix; now _llm
-    r"customer_experience_derived",  # old dataset name; now customer_experience
     r"\bcategory_llm\b",             # must be <source>_category_llm
     r"\bsummary_llm\b",
     r"\btopics_llm\b",
@@ -69,7 +68,7 @@ FORBIDDEN = [
     r"\blanguage_llm\b",
     r"\bsentiment_score\b",          # must be question_/ticket_-prefixed
     r"DATE\(creation_date\)",        # creation_date is a DATE on every table
-    r"\{project\}",                  # tables are fully qualified to mozdata
+    r"\{project\}",                  # tables are fully qualified to moz-fx-data-shared-prod
 ]
 
 # Source-prefixed LLM column names cited in docs, mapped to their table.

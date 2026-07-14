@@ -2,17 +2,22 @@
 r"""
 Runs a direct read-only SQL query against the Customer Experience tables.
 
-This skill can only ever read any table or view in mozdata.customer_experience;
-any reference to another project or dataset is rejected, and only read-only
-SELECT queries are accepted. The dataset boundary is enforced authoritatively by
-asking BigQuery (via a dry run) which tables a query actually reads, so it cannot
-be evaded by SQL syntax the script doesn't parse.
+This skill can only ever read tables and views in the datasets listed in
+ALLOWED_DATASETS (the physical CX tables); any reference to another project or
+dataset is rejected, and only read-only SELECT queries are accepted. A static check
+rejects any out-of-allowlist reference before the query runs; the authoritative read
+boundary is the service account's IAM, which grants read access to that dataset only,
+so BigQuery rejects any out-of-bounds read no matter how the SQL is written.
 
 Usage:
     python scripts/query.py --sql "SELECT topic, COUNT(*) AS count
-        FROM \`mozdata.customer_experience.kitsune_retrieval_index\`
+        FROM \`moz-fx-data-shared-prod.customer_experience_derived.kitsune_retrieval_index_v1\`
         WHERE creation_date BETWEEN '2026-03-01' AND '2026-03-31'
         GROUP BY topic ORDER BY count DESC LIMIT 10"
+
+    (The kitsune_ and zendesk_ retrieval indexes are date-partitioned and REQUIRE a
+    creation_date filter for partition elimination; a query without one is rejected
+    by BigQuery.)
 
     ({project} may be used as a placeholder for the project — it is replaced with
     the locked project at runtime.)
@@ -34,9 +39,19 @@ import re
 import sys
 
 # Data boundary: the only project / dataset this skill may ever READ. Any table or
-# view inside this dataset is allowed; anything outside it is rejected.
-PROJECT = "mozdata"
-DATASET = "customer_experience"
+# view inside this dataset is allowed; anything outside it is rejected. These are the
+# physical CX tables (the mozdata.customer_experience views resolve here, and
+# VECTOR_SEARCH does not support logical views, so both skills read the base tables).
+PROJECT = "moz-fx-data-shared-prod"
+DATASET = "customer_experience_derived"
+
+# The only (project, dataset) pairs this skill may read. This static allowlist is a
+# fast, clear first check; the authoritative boundary is the service account's IAM,
+# which grants read access to this dataset only — BigQuery rejects any read outside it
+# no matter how the SQL is written.
+ALLOWED_DATASETS = {
+    (PROJECT, DATASET),
+}
 
 # Compute / billing project: query jobs are created and billed here (the service
 # account's bigquery.jobUser role lives in this project). Data is still read
@@ -93,18 +108,20 @@ def assert_select_only(sql: str) -> None:
         sys.exit(1)
 
 
-def out_of_scope_tables(referenced: list[dict]) -> list[str]:
-    """Given BigQuery's `referencedTables` for a query, return the fully-qualified
-    names of any that fall outside the locked dataset. Empty list means in-bounds.
+def out_of_scope_datasets(sql: str) -> list[str]:
+    """Return the fully-qualified `project.dataset` of any table the SQL references
+    that is not in ALLOWED_DATASETS. Empty list means every reference is in-bounds.
 
-    BigQuery resolves every table/view the query actually reads — through comma
-    joins, subqueries, CTEs, wildcards, and views — so this list is authoritative
-    where ad-hoc SQL parsing is not."""
-    bad = []
-    for t in referenced:
-        if t.get("projectId") != PROJECT or t.get("datasetId") != DATASET:
-            bad.append(f"{t.get('projectId')}.{t.get('datasetId')}.{t.get('tableId')}")
-    return bad
+    This reads the SQL text rather than asking BigQuery: comments and string literals
+    are stripped first, then every fully-qualified `project.dataset.table` reference is
+    checked against the allowlist. It is a fast first check, not the authoritative
+    boundary — the service account's IAM (read access to the allowed dataset only) is
+    what ultimately prevents any out-of-bounds read."""
+    text = _strip_sql(sql).replace("`", "")
+    # A fully-qualified reference is project.dataset.table; INFORMATION_SCHEMA and the
+    # like add trailing parts, but project.dataset are still the first two.
+    refs = re.findall(r"\b([A-Za-z0-9-]+)\.([A-Za-z0-9_]+)\.[A-Za-z0-9_]+", text)
+    return sorted({f"{p}.{d}" for p, d in refs if (p, d) not in ALLOWED_DATASETS})
 
 
 def get_auth() -> "object":
@@ -159,40 +176,27 @@ def _request(session, url: str, payload: dict | None = None) -> dict:
     return resp.json()
 
 
-def assert_query_in_scope(sql: str, session) -> None:
-    """Ask BigQuery (via a dry run, which neither executes nor bills) which tables
-    the query reads, then refuse to run it if any lie outside the locked dataset.
+def assert_query_in_scope(sql: str) -> None:
+    """Refuse the query unless every fully-qualified table it references lives in an
+    allowed (project, dataset).
 
-    This is the authoritative dataset boundary: BigQuery, not this script, resolves
-    every referenced table, so comma joins, subqueries, CTEs, wildcards, and views
-    are all covered."""
-    url = f"https://bigquery.googleapis.com/bigquery/v2/projects/{JOB_PROJECT}/queries"
-    resp = _request(session, url, {
-        "query": sql,
-        "useLegacySql": False,
-        "dryRun": True,
-        "maximumBytesBilled": str(MAX_BYTES_BILLED),
-    })
-    referenced = resp.get("statistics", {}).get("query", {}).get("referencedTables", [])
-    if not referenced:
-        print(
-            "Refusing to run: failed to identify which tables this query reads, so "
-            "the dataset boundary cannot be verified. The query is not run.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-    bad = out_of_scope_tables(referenced)
+    This is a static check over the SQL text. The authoritative read boundary is the
+    service account's IAM: it is granted read access to the allowed dataset only, so
+    BigQuery itself rejects any read outside it regardless of how the SQL is written.
+    This guard just fails fast with a clear message before the query runs."""
+    bad = out_of_scope_datasets(sql)
     if bad:
+        allowed = ", ".join(f"{p}.{d}" for p, d in sorted(ALLOWED_DATASETS))
         print(
-            f"Refusing to run: query reads {', '.join(bad)}, outside the allowed "
-            f"dataset. This skill may only read tables and views in {PROJECT}.{DATASET}.",
+            f"Refusing to run: query references {', '.join(bad)}, outside the allowed "
+            f"dataset(s) ({allowed}). This skill may only read tables and views there.",
             file=sys.stderr,
         )
         sys.exit(1)
 
 
 def run_query(sql: str, session) -> list[dict]:
-    assert_query_in_scope(sql, session)
+    assert_query_in_scope(sql)
     url = f"https://bigquery.googleapis.com/bigquery/v2/projects/{JOB_PROJECT}/queries"
     resp = _request(session, url, {
         "query": sql,

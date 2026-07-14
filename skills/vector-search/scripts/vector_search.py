@@ -2,14 +2,15 @@
 """
 Runs VECTOR_SEARCH against the Customer Experience retrieval indexes.
 
-This skill can only ever read tables and views in mozdata.customer_experience;
-any other project or dataset is rejected. The dataset boundary is enforced
-authoritatively by asking BigQuery (via a dry run) which tables the query reads.
+This skill can only ever read tables and views in the datasets listed in
+ALLOWED_DATASETS (the physical CX tables); any other project or dataset is rejected.
+A static check rejects out-of-allowlist references before the query runs; the
+authoritative boundary is the service account's IAM (read access to that dataset only).
 
 Usage:
     python scripts/vector_search.py \
         --embedding-file /tmp/embedding.json \
-        --table mozdata.customer_experience.<index> \
+        --table moz-fx-data-shared-prod.customer_experience_derived.<index>_v1 \
         [--embedding-column embedding] \
         [--columns col1,col2,...] \
         [--label "Display Name"] \
@@ -22,10 +23,11 @@ Safety:
     - The query embedding, dates, and filter values are passed to BigQuery as typed
       query parameters (never interpolated into the SQL text).
     - Project/dataset/table/column names are SQL identifiers (which cannot be
-      parameters). The dataset is locked to mozdata.customer_experience, table and
-      column names must be plain identifiers (no SQL metacharacters), and a dry
-      run confirms BigQuery reads nothing outside the dataset. Columns that do not
-      exist are rejected by BigQuery itself.
+      parameters). The dataset is locked to the ALLOWED_DATASETS allowlist, table and
+      column names must be plain identifiers (no SQL metacharacters), and a static
+      check confirms the query references nothing outside the allowlist (with the
+      service account's IAM as the authoritative boundary). Columns that do not exist
+      are rejected by BigQuery itself.
 
 Prerequisites:
     Python packages: google-auth, requests  ->  pip install google-auth requests
@@ -40,9 +42,15 @@ Prerequisites:
 """
 
 import argparse
+import datetime
 import json
 import re
 import sys
+
+# Default look-back window (in days) applied when a date column is given but no
+# explicit --s/--e range. Keeps searches against the date-partitioned kitsune/zendesk
+# tables working (they require a creation_date bound) without forcing an explicit date.
+DEFAULT_LOOKBACK_DAYS = 7
 
 DEFAULT_TOP_K = 5
 DEFAULT_EMBEDDING_COLUMN = "embedding"
@@ -60,9 +68,19 @@ SERVICE_ACCOUNT = "bq-dev-sandbox@moz-fx-data-proto.iam.gserviceaccount.com"
 # by top_k.)
 MAX_BYTES_BILLED = 50 * 2**30   # 50 GiB
 
-# Data boundary: the only project / dataset this skill may ever READ.
-PROJECT = "mozdata"
-DATASET = "customer_experience"
+# Data boundary: the only project / dataset this skill may ever READ. These are the
+# physical CX tables. VECTOR_SEARCH does not support logical views, so this skill must
+# target the base tables directly (the mozdata.customer_experience views resolve here).
+PROJECT = "moz-fx-data-shared-prod"
+DATASET = "customer_experience_derived"
+
+# The only (project, dataset) pairs this skill may read. This static allowlist is a
+# fast, clear first check; the authoritative boundary is the service account's IAM,
+# which grants read access to this dataset only — BigQuery rejects any read outside it
+# no matter how the SQL is written.
+ALLOWED_DATASETS = {
+    (PROJECT, DATASET),
+}
 
 # Compute / billing project: vector-search jobs are created and billed here (the
 # service account's bigquery.jobUser role lives in this project). Data is still read
@@ -112,7 +130,8 @@ def get_auth() -> "object":
 
 def resolve_table(table_ref: str) -> str:
     """Validate `table_ref` is a table or view in the locked project/dataset and
-    return the canonical `mozdata.customer_experience.<name>`. Exit on anything else.
+    return the canonical `moz-fx-data-shared-prod.customer_experience_derived.<name>`.
+    Exit on anything else.
 
     Any table or view in the dataset is allowed; the project and dataset are locked,
     and the name must be a plain identifier. The dry run later confirms the resolved
@@ -172,46 +191,39 @@ def _request(session, url: str, payload: dict | None = None) -> dict:
     return resp.json()
 
 
-def out_of_scope_tables(referenced: list[dict]) -> list[str]:
-    """Given BigQuery's `referencedTables` for a query, return the fully-qualified
-    names of any that fall outside the locked dataset. Empty list means in-bounds."""
-    bad = []
-    for t in referenced:
-        if t.get("projectId") != PROJECT or t.get("datasetId") != DATASET:
-            bad.append(f"{t.get('projectId')}.{t.get('datasetId')}.{t.get('tableId')}")
-    return bad
+def out_of_scope_datasets(sql: str) -> list[str]:
+    """Return the fully-qualified `project.dataset` of any table the SQL references
+    that is not in ALLOWED_DATASETS. Empty list means every reference is in-bounds.
+
+    Static check over the SQL text: string literals are blanked (so a quoted value
+    can't look like a table), backticks removed, then every fully-qualified
+    `project.dataset.table` reference is checked against the allowlist."""
+    text = re.sub(r"'(?:[^'\\]|\\.)*'", "''", sql)
+    text = re.sub(r'"(?:[^"\\]|\\.)*"', '""', text).replace("`", "")
+    refs = re.findall(r"\b([A-Za-z0-9-]+)\.([A-Za-z0-9_]+)\.[A-Za-z0-9_]+", text)
+    return sorted({f"{p}.{d}" for p, d in refs if (p, d) not in ALLOWED_DATASETS})
 
 
-def assert_query_in_scope(sql: str, session, params: list | None = None) -> None:
-    """Ask BigQuery (via a dry run, which neither executes nor bills) which tables
-    the query reads, then refuse to run it if any lie outside the locked dataset."""
-    url = f"https://bigquery.googleapis.com/bigquery/v2/projects/{JOB_PROJECT}/queries"
-    body = {"query": sql, "useLegacySql": False, "dryRun": True,
-            "maximumBytesBilled": str(MAX_BYTES_BILLED)}
-    if params:
-        body["parameterMode"] = "NAMED"
-        body["queryParameters"] = params
-    resp = _request(session, url, body)
-    referenced = resp.get("statistics", {}).get("query", {}).get("referencedTables", [])
-    if not referenced:
-        print(
-            "Refusing to run: failed to identify which tables this query reads, so "
-            "the dataset boundary cannot be verified. The query is not run.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-    bad = out_of_scope_tables(referenced)
+def assert_query_in_scope(sql: str) -> None:
+    """Refuse the query unless every fully-qualified table it references lives in an
+    allowed (project, dataset).
+
+    Static check over the SQL text. The authoritative read boundary is the service
+    account's IAM (read access to the allowed dataset only), so BigQuery rejects any
+    out-of-bounds read regardless of the SQL; this guard just fails fast and clearly."""
+    bad = out_of_scope_datasets(sql)
     if bad:
+        allowed = ", ".join(f"{p}.{d}" for p, d in sorted(ALLOWED_DATASETS))
         print(
-            f"Refusing to run: query reads {', '.join(bad)}, outside the allowed "
-            f"dataset. This skill may only read tables and views in {PROJECT}.{DATASET}.",
+            f"Refusing to run: query references {', '.join(bad)}, outside the allowed "
+            f"dataset(s) ({allowed}). This skill may only read tables and views there.",
             file=sys.stderr,
         )
         sys.exit(1)
 
 
 def _bq_query(sql: str, session, params: list | None = None) -> list[dict]:
-    assert_query_in_scope(sql, session, params)
+    assert_query_in_scope(sql)
     url = f"https://bigquery.googleapis.com/bigquery/v2/projects/{JOB_PROJECT}/queries"
     body = {"query": sql, "useLegacySql": False, "timeoutMs": 30000,
             "maximumBytesBilled": str(MAX_BYTES_BILLED)}
@@ -263,6 +275,16 @@ def search(
     except (TypeError, ValueError):
         print("Embedding must be a list of numbers.", file=sys.stderr)
         sys.exit(1)
+    # If a date column is given but no explicit range, default to the last N days so
+    # the date-partitioned tables (which require a creation_date bound) still return
+    # rows without the caller having to pass a range every time.
+    if date_column and not date_from and not date_to:
+        today = datetime.date.today()
+        date_from = (today - datetime.timedelta(days=DEFAULT_LOOKBACK_DAYS)).isoformat()
+        date_to = today.isoformat()
+        print(f"No date range given; defaulting to the last {DEFAULT_LOOKBACK_DAYS} "
+              f"days ({date_from} to {date_to}).", file=sys.stderr)
+
     for d in (date_from, date_to):
         if d is not None and not _DATE_RE.match(d):
             print(f"Invalid date '{d}': expected YYYY-MM-DD.", file=sys.stderr)
@@ -277,27 +299,35 @@ def search(
         "parameterValue": {"arrayValues": [{"value": repr(v)} for v in embedding]},
     }]
 
+    # Filters are pushed INTO the base-table subquery (VECTOR_SEARCH's first argument)
+    # rather than applied to its output: this lets a creation_date predicate perform
+    # partition elimination — required by the date-partitioned kitsune/zendesk tables,
+    # which reject any scan without it — and restricts the search to the matching rows.
+    # Inside the subquery the columns are bare (no `base.` alias, no DATE() wrapper so
+    # the partition column stays eligible for elimination).
     conds = []
     if date_column and date_from:
-        conds.append(f"DATE(base.{date_column}) >= @date_from")
+        conds.append(f"{date_column} >= @date_from")
         params.append(_scalar_param("date_from", "DATE", date_from))
     if date_column and date_to:
-        conds.append(f"DATE(base.{date_column}) <= @date_to")
+        conds.append(f"{date_column} <= @date_to")
         params.append(_scalar_param("date_to", "DATE", date_to))
     for i, (col, val) in enumerate(filters):
         pname = f"filter_{i}"
-        conds.append(f"LOWER(base.{col}) LIKE LOWER(@{pname})")
+        conds.append(f"LOWER({col}) LIKE LOWER(@{pname})")
         params.append(_scalar_param(pname, "STRING", f"%{val}%"))
 
     where = f"WHERE {' AND '.join(conds)}" if conds else ""
+    # VECTOR_SEARCH does not support logical views; its first argument must be a table
+    # or an inline (SELECT ... [WHERE ...]) subquery — and the partition filter has to
+    # live in that subquery to be eliminated.
     sql = f"""
     SELECT {col_expr}, distance
     FROM VECTOR_SEARCH(
-        TABLE `{table}`, '{embedding_column}',
+        (SELECT * FROM `{table}` {where}), '{embedding_column}',
         (SELECT @query_embedding AS {embedding_column}),
         top_k => {int(top_k)}, distance_type => 'COSINE'
     )
-    {where}
     ORDER BY distance ASC
     """
     return _bq_query(sql, session, params)

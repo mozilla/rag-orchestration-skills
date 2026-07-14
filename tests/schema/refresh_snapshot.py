@@ -20,12 +20,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SNAPSHOT = Path(__file__).parent / "snapshot.json"
-DATASET = "mozdata.customer_experience"
-TABLES = [
-    "kitsune_retrieval_index",
-    "zendesk_retrieval_index",
-    "knowledge_base_retrieval_index",
-]
+DATASET = "moz-fx-data-shared-prod.customer_experience_derived"
+# Logical index name -> physical (versioned) table name in the dataset above. The
+# snapshot is keyed by the logical name; the physical `_v1` suffix is an implementation
+# detail that stays out of the docs and the committed snapshot.
+TABLES = {
+    "kitsune_retrieval_index": "kitsune_retrieval_index_v1",
+    "zendesk_retrieval_index": "zendesk_retrieval_index_v1",
+    "knowledge_base_retrieval_index": "knowledge_base_retrieval_index_v1",
+}
 
 _spec = importlib.util.spec_from_file_location("query", ROOT / "skills/query/scripts/query.py")
 query = importlib.util.module_from_spec(_spec)
@@ -34,15 +37,17 @@ _spec.loader.exec_module(query)
 
 def fetch_schema() -> dict:
     session = query.get_auth()
-    table_list = ", ".join(f"'{t}'" for t in TABLES)
+    physical_to_logical = {physical: logical for logical, physical in TABLES.items()}
+    table_list = ", ".join(f"'{t}'" for t in TABLES.values())
     sql = f"""SELECT table_name, column_name, data_type
 FROM `{DATASET}.INFORMATION_SCHEMA.COLUMNS`
 WHERE table_name IN ({table_list})
 ORDER BY table_name, ordinal_position"""
     rows = query.run_query(sql, session)
-    schema: dict[str, dict[str, str]] = {t: {} for t in TABLES}
+    # Key the snapshot by the logical index name; the physical `_v1` suffix stays out.
+    schema: dict[str, dict[str, str]] = {logical: {} for logical in TABLES}
     for r in rows:
-        schema[r["table_name"]][r["column_name"]] = r["data_type"]
+        schema[physical_to_logical[r["table_name"]]][r["column_name"]] = r["data_type"]
     return schema
 
 
