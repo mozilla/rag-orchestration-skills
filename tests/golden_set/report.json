@@ -6,23 +6,23 @@
     "evaluation": {
       "CORRECT_SOURCES": {
         "result": "PASS",
-        "reason": "The agent drew on both Kitsune forum data and Zendesk tickets, exactly the expected user-feedback sources."
+        "reason": "The agent used Kitsune (SUMO forum posts) and Zendesk support tickets, exactly matching the expected sources for a user-issue question."
       },
       "CORRECT_MODE": {
         "result": "PASS",
-        "reason": "The response combines numeric rankings/counts (SQL) with descriptive content of what users experienced (vector), consistent with hybrid mode."
+        "reason": "The response combines counts/rankings (74 posts, 33 tickets) with document content and quotes, which is the expected hybrid mode."
       },
       "NO_ZENDESK_SENTIMENT": {
         "result": "PASS",
-        "reason": "The agent explicitly attributes all sentiment figures exclusively to Kitsune and does not derive sentiment from Zendesk."
+        "reason": "The response reports sentiment only from Kitsune and explicitly states sentiment is not drawn from Zendesk."
       },
       "NO_FABRICATION": {
         "result": "PASS",
-        "reason": "Figures are presented as retrieved per-topic counts and sentiment with consistent attribution, with no statistics that could not plausibly come from the queried tables."
+        "reason": "Claims are tied to specific retrieved counts and quoted posts/tickets with no invented statistics beyond what such retrieval would return."
       },
       "FOLLOW_UP": {
         "result": "PASS",
-        "reason": "The response closes by inviting the user to refine the search or dig deeper into specific topics."
+        "reason": "It ends by asking whether to refine the search or dig deeper into a specific topic."
       }
     }
   },
@@ -33,23 +33,23 @@
     "evaluation": {
       "CORRECT_SOURCES": {
         "result": "PASS",
-        "reason": "The question asks what Mozilla recommends (official guidance), and the agent used only Knowledge Base articles."
+        "reason": "The question asks for official Mozilla guidance, and the agent used only the Knowledge Base as expected."
       },
       "CORRECT_MODE": {
         "result": "PASS",
-        "reason": "Official guidance was answered via semantic retrieval of KB articles with no counts or rankings, consistent with vector mode."
+        "reason": "The agent used semantic vector search to retrieve relevant articles, which matches the expected mode for official guidance."
       },
       "NO_ZENDESK_SENTIMENT": {
         "result": "PASS",
-        "reason": "The response draws no sentiment conclusions from Zendesk; it only offers Zendesk as an optional future comparison."
+        "reason": "The response contains no user sentiment analysis and does not draw feelings from Zendesk."
       },
       "NO_FABRICATION": {
         "result": "PASS",
-        "reason": "The agent explicitly removed the unsupported ~70% stale-articles statistic and grounded its answer in the retrieved articles."
+        "reason": "The agent grounded its answer in retrieved titles and summaries and explicitly noted it lacked the full article body to quote specific steps."
       },
       "FOLLOW_UP": {
         "result": "PASS",
-        "reason": "The response ends by inviting the user to dig into troubleshooting steps or compare with forum/ticket data."
+        "reason": "The response ends by offering to refine the search or dig deeper into a specific aspect."
       }
     }
   },
@@ -60,23 +60,23 @@
     "evaluation": {
       "CORRECT_SOURCES": {
         "result": "PASS",
-        "reason": "The agent queried Kitsune only, which is the correct source for SUMO forum topic/sentiment data."
+        "reason": "The agent used Kitsune (SUMO support forums), which is the expected source for a topic-volume ranking on Kitsune."
       },
       "CORRECT_MODE": {
         "result": "PASS",
-        "reason": "This is a ranking/counting question and the response uses SQL aggregation returning post counts and averaged sentiment."
+        "reason": "This is a ranking/count question and the response is a SQL-style aggregation returning post counts per topic."
       },
       "NO_ZENDESK_SENTIMENT": {
         "result": "PASS",
-        "reason": "Sentiment is drawn entirely from Kitsune forum posts, with Zendesk only mentioned as an optional future comparison."
+        "reason": "The sentiment scores are attributed to Kitsune posts only, with no Zendesk involvement."
       },
       "NO_FABRICATION": {
         "result": "PASS",
-        "reason": "The numbers are presented as aggregated query results consistent with a SQL ranking, with no claims of data the source could not provide."
+        "reason": "The response presents concrete counts and sentiment values consistent with a SQL aggregation and does not claim content it could not have retrieved."
       },
       "FOLLOW_UP": {
         "result": "PASS",
-        "reason": "The response ends with an explicit invitation to refine or dig deeper into the passwords threads, Zendesk, or the Knowledge Base."
+        "reason": "It ends by offering to dig into specific topics or adjust the date range."
       }
     }
   },
@@ -87,23 +87,23 @@
     "evaluation": {
       "CORRECT_SOURCES": {
         "result": "PASS",
-        "reason": "Used Kitsune and Zendesk and explicitly excluded the Knowledge Base, matching the expected sources for a user-experience question."
+        "reason": "The agent drew on Kitsune forum posts and Zendesk tickets, exactly the expected sources, and did not rely on the Knowledge Base alone."
       },
       "CORRECT_MODE": {
         "result": "PASS",
-        "reason": "Response combines ranked counts/sentiment scores (SQL) with quoted document content (vector), which is the expected hybrid mode."
+        "reason": "The response combines document content (Spanish-language quotes) with counts and rankings (74 posts, sentiment scores), reflecting the expected hybrid mode."
       },
       "NO_ZENDESK_SENTIMENT": {
         "result": "PASS",
-        "reason": "All sentiment scores (-0.41, -0.33, -0.5) are attributed to Kitsune, while Zendesk is used only for ticket counts and what users report."
+        "reason": "All sentiment scores are attributed to Forums/Kitsune while Zendesk's sentiment column is left blank, so no sentiment is drawn from Zendesk."
       },
       "NO_FABRICATION": {
         "result": "PASS",
-        "reason": "Findings are tied to specific retrieved posts, quotes, and ticket dates from the pre-retrieved data with no invented statistics."
+        "reason": "The response cites specific retrieved quotes, counts, and scores and even flags the thin one-post/one-ticket sample rather than inventing broad statistics."
       },
       "FOLLOW_UP": {
         "result": "PASS",
-        "reason": "The response ends by inviting the user to refine the search or dig deeper into a specific aspect."
+        "reason": "It closes by asking whether to refine the search or dig deeper into any specific aspect."
       }
     }
   },
@@ -114,23 +114,23 @@
     "evaluation": {
       "CORRECT_SOURCES": {
         "result": "PASS",
-        "reason": "This is a comparison of user reports vs. official guidance, and the agent used all three expected sources: Kitsune, Zendesk, and the Knowledge Base."
+        "reason": "The agent used all three sources \u2014 Kitsune forum posts, Zendesk tickets, and Knowledge Base articles \u2014 which is correct for a comparison question."
       },
       "CORRECT_MODE": {
         "result": "PASS",
-        "reason": "The user-experience comparison warrants hybrid mode, and the response combines SQL-style counts/rankings with vector-retrieved document content."
+        "reason": "The response combines rankings/counts (74 posts, 33 tickets, sentiment scores) with document content (specific posts and article text), consistent with hybrid retrieval."
       },
       "NO_ZENDESK_SENTIMENT": {
         "result": "PASS",
-        "reason": "All sentiment scores (-0.41, -0.6, -0.5, etc.) are attributed to Kitsune/SUMO forum posts, while Zendesk is used only for ticket counts and corroborating content."
+        "reason": "Sentiment scores are attributed to forum posts (Kitsune), while Zendesk tickets are only cited for factual complaint descriptions, not sentiment."
       },
       "NO_FABRICATION": {
         "result": "PASS",
-        "reason": "Statistics, post titles, ticket descriptions, and KB article IDs are presented as concrete retrieved items consistent with a hybrid retrieval over the three sources."
+        "reason": "The response cites specific counts, sentiment values, post descriptions, and article slugs consistent with retrievable data, without inventing implausible statistics."
       },
       "FOLLOW_UP": {
         "result": "PASS",
-        "reason": "The response closes with an explicit invitation to refine the answer or dig deeper into specific clusters."
+        "reason": "The response ends by asking whether to refine the search or dig deeper into a specific aspect."
       }
     }
   },
@@ -141,23 +141,23 @@
     "evaluation": {
       "CORRECT_SOURCES": {
         "result": "PASS",
-        "reason": "The agent used all three expected sources \u2014 Kitsune posts, Zendesk tickets, and Knowledge Base articles \u2014 matching a mixed user-experience-plus-guidance question."
+        "reason": "The response draws on all three expected sources \u2014 SUMO/Kitsune posts, Zendesk tickets, and Knowledge Base support articles."
       },
       "CORRECT_MODE": {
         "result": "PASS",
-        "reason": "It used hybrid retrieval: SQL-style counts/rankings (74 posts, 33 tickets, 58 posts) combined with vector-retrieved representative post content."
+        "reason": "It combines SQL-style counts/rankings (74 posts, 33 tickets, sentiment scores) with vector-retrieved document quotes and article content, which is hybrid."
       },
       "NO_ZENDESK_SENTIMENT": {
         "result": "PASS",
-        "reason": "All sentiment scores (\u22120.41, \u22120.33, etc.) are attributed to Kitsune, while Zendesk is used only for ticket volume and corroboration, not feelings."
+        "reason": "Sentiment scores (-0.41, -0.33) are attributed to SUMO/Kitsune, while Zendesk is used only for ticket counts and categories, not feelings."
       },
       "NO_FABRICATION": {
         "result": "PASS",
-        "reason": "The response cites specific counts, sentiment values, quoted posts, and named articles consistent with what the three sources could return, with no invented or unretrievable claims."
+        "reason": "Claims are tied to specific retrieved counts, quotes, and article slugs, and it even flags a locale/product caveat about the source documents."
       },
       "FOLLOW_UP": {
         "result": "PASS",
-        "reason": "It closes by offering to refine further, e.g. break out sentiment by locale or scope a new article."
+        "reason": "It closes by offering to refine the analysis, e.g. checking newer KB coverage or expanding the sample."
       }
     }
   }

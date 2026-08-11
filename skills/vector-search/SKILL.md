@@ -9,7 +9,7 @@ Queries a Customer Experience retrieval index using a pre-computed embedding vec
 
 This skill is locked to **`moz-fx-data-shared-prod.customer_experience_derived`** — it can read any table or view in that dataset, and anything outside it is rejected (a static allowlist check on the query, backed by the service account's IAM, which grants read access to that dataset only). Table and column names must be plain identifiers; columns that don't exist are rejected by BigQuery. The embedding, dates, and filter values are passed as typed query parameters (never interpolated into SQL).
 
-VECTOR_SEARCH does not support logical views and the date-partitioned tables (kitsune, zendesk) require a `creation_date` bound, so the search runs against the base table via an inline subquery that carries the date filter. Pass `--date-column creation_date` with `--s`/`--e`; if you omit the range, the last 7 days is used automatically.
+VECTOR_SEARCH does not support logical views and the date-partitioned tables (kitsune, zendesk) require a `creation_date` bound, so the search runs against the base table via an inline subquery that carries the date filter. Pass `--date-column creation_date` with `--s`/`--e`; if you omit the range, the last 30 days is used automatically.
 
 ## Authentication
 

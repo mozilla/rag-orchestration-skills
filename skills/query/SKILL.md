@@ -47,9 +47,17 @@ Use `embed` + `vector-search` when the question requires reading and synthesizin
 **Date filter columns:**
 - Kitsune: `creation_date` DATE — use `creation_date BETWEEN 'YYYY-MM-DD' AND 'YYYY-MM-DD'`
 - Zendesk: `creation_date` DATE — use `creation_date BETWEEN 'YYYY-MM-DD' AND 'YYYY-MM-DD'`
-- Knowledge Base: no `creation_date`; use `last_approved_revision_date` (DATE) if a date bound is needed
+- Knowledge Base: query the whole table — **no date filter**. It is a small, curated reference set, so never bound it by `last_approved_revision_date` or any other date column.
+
+Every query against the date-partitioned Kitsune/Zendesk tables must carry a `creation_date` window — the period the caller asked for, or the last 30 days by default. "Most recent / latest N" questions bound the window first and `ORDER BY creation_date DESC LIMIT N` **within** it; never run an unbounded `ORDER BY creation_date DESC` across all history. (The Knowledge Base is exempt — query it in full.)
 
 ```sql
+-- Most recent N problems reported (Zendesk) — window first, then order within it
+SELECT creation_date, ticket_summary_llm, product
+FROM `moz-fx-data-shared-prod.customer_experience_derived.zendesk_retrieval_index_v1`
+WHERE creation_date BETWEEN '2026-07-09' AND '2026-07-16'
+ORDER BY creation_date DESC LIMIT 3
+
 -- Top topics by volume (Kitsune)
 SELECT topic, COUNT(*) AS count
 FROM `moz-fx-data-shared-prod.customer_experience_derived.kitsune_retrieval_index_v1`

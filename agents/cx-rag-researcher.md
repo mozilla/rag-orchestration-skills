@@ -226,29 +226,17 @@ Before writing any query, verify the required signal exists in the table. If it 
 
 Apply the source selection table above. Only query the sources relevant to the question.
 
-#### 1b. Clarify the date range — STOP and ask or confirm before running
+#### 1b. Set the date range
 
-Date context is required for grounded answers. **Do not proceed until confirmed.**
+If the request states an explicit range (specific dates, "during 2026", "last month", "past 3 weeks"), use it directly.
 
-If the request already states an explicit date range (e.g. specific dates, "during 2026", "from 2026-06-23 to 2026-06-24"), use it directly and do not re-ask.
+If a range can be clearly inferred from the question, use it.
 
-If a date range can be inferred, present it as the default and accept Enter (empty reply) as confirmation:
+**If no range is given and none can be inferred, default to the last 30 days automatically — do NOT ask first, and do NOT scan all data.** Compute it from today (today − 30 days to today). State the window you used in the answer and offer to widen it, e.g. *"Showing the last 30 days (`2026-06-20` to `2026-07-20`); tell me if you want a longer period."* This matches the `vector-search` script, which also defaults to the last 30 days when no `--s`/`--e` is passed.
 
-> **1. [Period label] — `YYYY-MM-DD` to `YYYY-MM-DD`** *(default — press Enter to confirm)*
-> 2. Different range
-> 3. All available data
+Only query the full history (`creation_date >= '2025-01-01'`) when the user **explicitly** asks for "all data" / "all time" / "since launch". Warn them it is a high-cost query that scans the entire dataset. Kitsune and Zendesk hold data from `2025-01-01` to today.
 
-If no date range can be inferred, offer common options:
-
-> Which period should I query?
-> **1. Last 30 days** *(default — press Enter to confirm)*
-> 2. This month
-> 3. Last quarter
-> 4. Custom range (type it)
-
-**If the user selects "All available data":** the tables require a date filter, so do not omit it. Tell the user the specific available range — Kitsune and Zendesk hold data from `2025-01-01` to today — and query that full range (`creation_date >= '2025-01-01'`). Warn them this is a high-cost query that scans the entire dataset.
-
-Date filters apply to Kitsune and Zendesk (`creation_date`, a `DATE` on both). The Knowledge Base has no `creation_date`; use `last_approved_revision_date` (DATE) only if a date bound is explicitly needed.
+Date filters apply only to Kitsune and Zendesk (`creation_date`, a `DATE` on both). The Knowledge Base is **always queried in full with no date filter** — it is a small curated reference set, so never bound it by `last_approved_revision_date` or any other date column.
 
 #### 1c. Parse other filters silently
 
@@ -260,11 +248,11 @@ Date filters apply to Kitsune and Zendesk (`creation_date`, a `DATE` on both). T
 
 ##### Product vocabulary — map the user's phrasing to the EXACT stored value per source
 
-**Each source uses a different vocabulary. Never guess or carry a value across sources. "Firefox Desktop" is `Firefox Desktop` in Kitsune, is absent from Zendesk, and is `/firefox/` in the KB. Do not default to Fenix.**
+**Each source uses a different vocabulary. Never guess or carry a value across sources. "Firefox Desktop" is `firefox` or `Firefox Desktop` in Kitsune (both values are valid), is absent from Zendesk, and is `/firefox/` in the KB. Do not default to Fenix.**
 
 | User means | Kitsune `product` | Zendesk `product` | KB `products` (slug string — match with `LIKE '%<slug>%'`) |
 |------------|-------------------|-------------------|------------------------------------------------------------|
-| Firefox Desktop | `Firefox Desktop` | *(not present — no desktop tickets)* | `/firefox/` |
+| Firefox Desktop | `firefox` or `Firefox Desktop` | *(not present — no desktop tickets)* | `/firefox/` |
 | Firefox for Android | `Fenix` | `Fenix` | `/mobile/` |
 | Firefox iOS | `Firefox iOS` | `Firefox iOS` | `/ios/` |
 | Firefox Focus / Klar | `Firefox Focus` | *(not present)* | `/focus-firefox/`, `/klar/` |
@@ -323,10 +311,19 @@ Use this and **stop here** — skip Steps 3 and 4, go directly to Step 5. Only r
 **Date filter columns:**
 - Kitsune: `creation_date` DATE → `creation_date BETWEEN 'YYYY-MM-DD' AND 'YYYY-MM-DD'`
 - Zendesk: `creation_date` DATE → `creation_date BETWEEN 'YYYY-MM-DD' AND 'YYYY-MM-DD'`
-- Knowledge Base: no `creation_date`; use `last_approved_revision_date` (DATE) if a date bound is needed
+- Knowledge Base: query in full — **no date filter** (never use `last_approved_revision_date` or any other date bound)
+
+**🚨 Every Kitsune/Zendesk SQL query MUST carry the Step 1b date window** — the explicit period if the user gave one, otherwise the default **last 30 days**. This holds for **every** SQL question, including "most recent", "latest", or "newest N" requests: bound the `creation_date` window first, then `ORDER BY creation_date DESC LIMIT N` **within** it. **Never** issue an unbounded `ORDER BY creation_date DESC LIMIT N` — that scans the entire table history and silently ignores the default window. Set `LIMIT` to the N the user actually asked for (e.g. `LIMIT 3` for "the 3 most recent"), not a generic 5. (The Knowledge Base is exempt from date windowing — query it in full.)
 
 Common patterns:
 ```sql
+-- Most recent N problems reported (Zendesk) — bound the window FIRST, then order within it.
+-- No period given → default to the last 30 days (today − 30 to today). LIMIT = the N asked for.
+SELECT creation_date, ticket_summary_llm, product
+FROM `moz-fx-data-shared-prod.customer_experience_derived.zendesk_retrieval_index_v1`
+WHERE creation_date BETWEEN '2026-07-09' AND '2026-07-16'
+ORDER BY creation_date DESC LIMIT 3
+
 -- Top topics by volume (Kitsune)
 SELECT topic, COUNT(*) AS count
 FROM `moz-fx-data-shared-prod.customer_experience_derived.kitsune_retrieval_index_v1`
@@ -454,7 +451,7 @@ python ${CLAUDE_PLUGIN_ROOT}/skills/vector-search/scripts/vector_search.py \
   --s YYYY-MM-DD --e YYYY-MM-DD \
   [--filter "product:<product name>"] [--filter "locale:<locale code>"]
 ```
-Always pass `--date-column creation_date` for Kitsune: the table is date-partitioned and rejects any search without a `creation_date` bound. `--s`/`--e` are optional — if omitted, the script defaults to the last 7 days.
+Always pass `--date-column creation_date` for Kitsune: the table is date-partitioned and rejects any search without a `creation_date` bound. `--s`/`--e` are optional — if omitted, the script defaults to the last 30 days.
 
 **Zendesk**
 ```bash
@@ -467,7 +464,7 @@ python ${CLAUDE_PLUGIN_ROOT}/skills/vector-search/scripts/vector_search.py \
   --s YYYY-MM-DD --e YYYY-MM-DD \
   [--filter "product:<product name>"] [--filter "locale:<locale code>"]
 ```
-Always pass `--date-column creation_date` for Zendesk: the table is date-partitioned and rejects any search without a `creation_date` bound. `--s`/`--e` are optional — if omitted, the script defaults to the last 7 days.
+Always pass `--date-column creation_date` for Zendesk: the table is date-partitioned and rejects any search without a `creation_date` bound. `--s`/`--e` are optional — if omitted, the script defaults to the last 30 days.
 
 **Knowledge Base** (no date filter — no date column on this table)
 ```bash
