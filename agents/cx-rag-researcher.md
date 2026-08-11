@@ -248,11 +248,11 @@ Date filters apply only to Kitsune and Zendesk (`creation_date`, a `DATE` on bot
 
 ##### Product vocabulary — map the user's phrasing to the EXACT stored value per source
 
-**Each source uses a different vocabulary. Never guess or carry a value across sources. "Firefox Desktop" is `Firefox Desktop` in Kitsune, is absent from Zendesk, and is `/firefox/` in the KB. Do not default to Fenix.**
+**Each source uses a different vocabulary. Never guess or carry a value across sources. "Firefox Desktop" is `firefox` or `Firefox Desktop` in Kitsune (both values are valid), is absent from Zendesk, and is `/firefox/` in the KB. Do not default to Fenix.**
 
 | User means | Kitsune `product` | Zendesk `product` | KB `products` (slug string — match with `LIKE '%<slug>%'`) |
 |------------|-------------------|-------------------|------------------------------------------------------------|
-| Firefox Desktop | `Firefox Desktop` | *(not present — no desktop tickets)* | `/firefox/` |
+| Firefox Desktop | `firefox` or `Firefox Desktop` | *(not present — no desktop tickets)* | `/firefox/` |
 | Firefox for Android | `Fenix` | `Fenix` | `/mobile/` |
 | Firefox iOS | `Firefox iOS` | `Firefox iOS` | `/ios/` |
 | Firefox Focus / Klar | `Firefox Focus` | *(not present)* | `/focus-firefox/`, `/klar/` |
