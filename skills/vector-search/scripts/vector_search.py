@@ -50,7 +50,7 @@ import sys
 # Default look-back window (in days) applied when a date column is given but no
 # explicit --s/--e range. Keeps searches against the date-partitioned kitsune/zendesk
 # tables working (they require a creation_date bound) without forcing an explicit date.
-DEFAULT_LOOKBACK_DAYS = 7
+DEFAULT_LOOKBACK_DAYS = 30
 
 DEFAULT_TOP_K = 5
 DEFAULT_EMBEDDING_COLUMN = "embedding"

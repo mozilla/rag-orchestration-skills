@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.0] - 2026-07-20
+
+### Changed
+- Default date window for Kitsune/Zendesk when no range is given or inferred is now the **last 30 days** (previously 7). Set once via `DEFAULT_LOOKBACK_DAYS` in `vector-search/scripts/vector_search.py`; the `query` and `vector-search` skills and the `cx-rag-researcher` agent all reference this same default.
+
 ## [1.3.0] - 2026-07-14
 
 ### Fixed
